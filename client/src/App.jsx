@@ -25,8 +25,9 @@ const App = () => {
             <ProtectedRoute>
               <DashboardPage />
             </ProtectedRoute>
-          }
+          } 
         />
+
 
         {/* 404 */}
         <Route
