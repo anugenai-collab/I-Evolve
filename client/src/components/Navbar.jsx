@@ -30,8 +30,8 @@ const Navbar = () => {
         <div className="navbar__links">
           <Link to="/" className="navbar__link">Home</Link>
           {isAuthenticated && (
-            <Link to="/change-password" className="navbar__link">
-              Change Password
+            <Link to="/dashboard" className="navbar__link">
+              Dashboard
             </Link>
           )}
         </div>
@@ -79,8 +79,8 @@ const Navbar = () => {
           </Link>
           {isAuthenticated ? (
             <>
-              <Link to="/change-password" className="navbar__mobile-link" onClick={() => setMenuOpen(false)}>
-                🔑 Change Password
+              <Link to="/dashboard" className="navbar__mobile-link" onClick={() => setMenuOpen(false)}>
+                📊 Dashboard
               </Link>
               <button
                 className="navbar__mobile-link navbar__mobile-logout"

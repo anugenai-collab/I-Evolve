@@ -19,18 +19,34 @@ import {
   verifyOtpAPI,
   resetPasswordAPI,
   refreshTokenAPI,
+  ssoLoginAPI,
+  switchRoleAPI,
 } from '../../api/authAPI';
 
 // ─── LOGIN THUNK ─────────────────────────────────────────────────────────────
 // credentials: { empId, password, captchaToken, captchaValue }
-// Real API response: { jwtToken, refreshToken, user }
 export const loginUser = (credentials) => async (dispatch) => {
   dispatch({ type: LOGIN_REQUEST });
   try {
-    const data = await loginAPI(credentials);
-    localStorage.setItem('jwtToken', data.jwtToken);
-    localStorage.setItem('refreshToken', data.refreshToken);
-    dispatch({ type: LOGIN_SUCCESS, payload: data.user });
+    const response = await loginAPI(credentials);
+    if (response.success && response.data) {
+      const data = response.data;
+      localStorage.setItem('jwtToken', data.token);
+      localStorage.setItem('refreshToken', data.refreshToken);
+      dispatch({
+        type: LOGIN_SUCCESS,
+        payload: {
+          empId: data.employeeId,
+          name: data.employeeName,
+          defaultRole: data.defaultRole,
+          showRoleSwitcher: data.showRoleSwitcher,
+          roles: data.roles,
+          isFirstLogin: data.isFirstLogin
+        }
+      });
+    } else {
+      dispatch({ type: LOGIN_FAILURE, payload: response.message || 'Login failed.' });
+    }
   } catch (error) {
     const message = error.response?.data?.message || 'Login failed. Please try again.';
     dispatch({ type: LOGIN_FAILURE, payload: message });
@@ -66,17 +82,60 @@ export const sendOTPAction = (empId) => async (dispatch) => {
 
 // ─── LOGIN WITH OTP THUNK ────────────────────────────────────────────────────
 // credentials: { empId, otpToken, captchaToken, captchaValue }
-// Real API response: { jwtToken, refreshToken, user }
 export const loginWithOtpUser = (credentials) => async (dispatch) => {
   dispatch({ type: LOGIN_WITH_OTP_REQUEST });
   try {
-    const data = await loginWithOtpAPI(credentials);
-    localStorage.setItem('jwtToken', data.jwtToken);
-    localStorage.setItem('refreshToken', data.refreshToken);
-    dispatch({ type: LOGIN_WITH_OTP_SUCCESS, payload: data.user });
+    const response = await loginWithOtpAPI(credentials);
+    if (response.success && response.data) {
+      const data = response.data;
+      localStorage.setItem('jwtToken', data.token);
+      localStorage.setItem('refreshToken', data.refreshToken);
+      dispatch({
+        type: LOGIN_WITH_OTP_SUCCESS,
+        payload: {
+          empId: data.employeeId,
+          name: data.employeeName,
+          defaultRole: data.defaultRole,
+          showRoleSwitcher: data.showRoleSwitcher,
+          roles: data.roles,
+          isFirstLogin: data.isFirstLogin
+        }
+      });
+    } else {
+      dispatch({ type: LOGIN_WITH_OTP_FAILURE, payload: response.message || 'OTP login failed.' });
+    }
   } catch (error) {
     const message = error.response?.data?.message || 'OTP login failed. Please try again.';
     dispatch({ type: LOGIN_WITH_OTP_FAILURE, payload: message });
+  }
+};
+
+// ─── SSO LOGIN THUNK ─────────────────────────────────────────────────────────
+export const ssoLoginUser = (token) => async (dispatch) => {
+  dispatch({ type: LOGIN_REQUEST });
+  try {
+    const response = await ssoLoginAPI(token);
+    if (response.success && response.data) {
+      const data = response.data;
+      localStorage.setItem('jwtToken', data.token);
+      localStorage.setItem('refreshToken', data.refreshToken);
+      dispatch({
+        type: LOGIN_SUCCESS,
+        payload: {
+          empId: data.employeeId,
+          name: data.employeeName,
+          defaultRole: data.defaultRole,
+          showRoleSwitcher: data.showRoleSwitcher,
+          roles: data.roles,
+          isFirstLogin: data.isFirstLogin
+        }
+      });
+    } else {
+      dispatch({ type: LOGIN_FAILURE, payload: response.message || 'SSO Login failed.' });
+    }
+  } catch (error) {
+    const message = error.response?.data?.message || 'SSO login failed. Please try again.';
+    dispatch({ type: LOGIN_FAILURE, payload: message });
   }
 };
 
@@ -133,5 +192,27 @@ export const changePassword = (passwordData) => async (dispatch) => {
   } catch (error) {
     const message = error.response?.data?.message || 'Password change failed.';
     dispatch({ type: RESET_PASSWORD_FAILURE, payload: message });
+  }
+};
+
+// ─── SWITCH ROLE THUNK ───────────────────────────────────────────────────────
+export const switchRole = (roleId) => async (dispatch, getState) => {
+  dispatch({ type: LOGIN_REQUEST });
+  try {
+    const data = await switchRoleAPI(roleId);
+    if (data.success) {
+      localStorage.setItem('jwtToken', data.token);
+      const { user } = getState().auth;
+      const updatedUser = {
+        ...user,
+        defaultRole: data.currentRole,
+      };
+      dispatch({ type: LOGIN_SUCCESS, payload: updatedUser });
+    } else {
+      dispatch({ type: LOGIN_FAILURE, payload: data.message || 'Failed to switch role.' });
+    }
+  } catch (error) {
+    const message = error.response?.data?.message || 'Role switch failed.';
+    dispatch({ type: LOGIN_FAILURE, payload: message });
   }
 };

@@ -89,3 +89,19 @@ export const loginWithOtpAPI = async ({ empId, otpToken, captchaToken, captchaVa
   });
   return response.data;
 };
+
+// ─── SSO LOGIN ───────────────────────────────────────────────────────────────
+// POST /api/auth/sso-login
+// Body: { token }
+export const ssoLoginAPI = async (token) => {
+  const response = await API.post('/auth/sso-login', { token });
+  return response.data;
+};
+
+// ─── SWITCH ROLE ─────────────────────────────────────────────────────────────
+// POST /api/auth/switch-role
+// Body: { roleId }
+export const switchRoleAPI = async (roleId) => {
+  const response = await API.post('/auth/switch-role', { roleId });
+  return response.data;
+};

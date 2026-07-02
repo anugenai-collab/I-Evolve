@@ -5,6 +5,7 @@ namespace LMSMaster.API.Services;
 public interface IAuthService
 {
     Task<ApiResponse<LoginResponse>> LoginAsync(LoginRequest request);
+    Task<ApiResponse<LoginResponse>> SsoLoginAsync(SsoLoginRequest request);
     Task<ApiResponse<object>> LogoutAsync(string empId);
     Task<ApiResponse<LoginResponse>> RefreshTokenAsync(RefreshTokenRequest request);
     Task<ApiResponse<object>> ForgotPasswordAsync(ForgotPasswordRequest request);

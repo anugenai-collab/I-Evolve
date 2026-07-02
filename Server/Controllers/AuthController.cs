@@ -44,6 +44,17 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
+    /// Authenticates an employee using Single Sign-On (SSO) HRMS JWT.
+    /// </summary>
+    [HttpPost("sso-login")]
+    [AllowAnonymous]
+    public async Task<IActionResult> SsoLogin([FromBody] SsoLoginRequest request)
+    {
+        var response = await _authService.SsoLoginAsync(request);
+        return response.Success ? Ok(response) : Unauthorized(response);
+    }
+
+    /// <summary>
     /// Logs out the employee.
     /// </summary>
     [HttpPost("logout")]

@@ -2,6 +2,10 @@ using LMSMaster.API.DTOs;
 using LMSMaster.API.Helpers;
 using LMSMaster.API.Repositories;
 using LMSMaster.API.Models;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
+using Microsoft.IdentityModel.Tokens;
 
 namespace LMSMaster.API.Services;
 
@@ -159,6 +163,141 @@ public class AuthService : IAuthService
         };
 
         return ApiResponse<LoginResponse>.SuccessResponse(response, "Login Successful");
+    }
+
+    public async Task<ApiResponse<LoginResponse>> SsoLoginAsync(SsoLoginRequest request)
+    {
+        var hrmsJwtSettings = _configuration.GetSection("HrmsJwt");
+        var key = hrmsJwtSettings["Key"] ?? throw new ArgumentNullException("HrmsJwt:Key is missing");
+        var issuer = hrmsJwtSettings["Issuer"] ?? throw new ArgumentNullException("HrmsJwt:Issuer is missing");
+        var audience = hrmsJwtSettings["Audience"] ?? throw new ArgumentNullException("HrmsJwt:Audience is missing");
+
+        var tokenHandler = new JwtSecurityTokenHandler();
+        var validationParameters = new TokenValidationParameters
+        {
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)),
+            ValidateIssuer = true,
+            ValidIssuer = issuer,
+            ValidateAudience = true,
+            ValidAudience = audience,
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.Zero
+        };
+
+        ClaimsPrincipal principal;
+        try
+        {
+            principal = tokenHandler.ValidateToken(request.Token, validationParameters, out var validatedToken);
+        }
+        catch (Exception ex)
+        {
+            return ApiResponse<LoginResponse>.ErrorResponse($"Invalid HRMS token signature or expired: {ex.Message}");
+        }
+
+        var empIdClaim = principal.FindFirst("emp_id") ?? principal.FindFirst(ClaimTypes.NameIdentifier);
+        if (empIdClaim == null || string.IsNullOrWhiteSpace(empIdClaim.Value))
+        {
+            return ApiResponse<LoginResponse>.ErrorResponse("Token does not contain a valid emp_id claim.");
+        }
+
+        string empId = empIdClaim.Value.Trim();
+
+        var employee = await _authRepository.GetEmployeeByIdAsync(empId.ToUpper());
+        if (employee == null || employee.IsActive != "Y")
+        {
+            return ApiResponse<LoginResponse>.ErrorResponse("Invalid credentials or inactive account.");
+        }
+
+        var userLogin = await _authRepository.GetUserLoginByEmpIdAsync(employee.EmpId);
+        if (userLogin == null || userLogin.IsActive != "Y")
+        {
+            return ApiResponse<LoginResponse>.ErrorResponse("No active login profile assigned.");
+        }
+
+        await LogLoginHistoryAsync(employee.EmpId, "Success", "SSO Login");
+
+        var empRoles = await _authRepository.GetEmployeeRolesWithJoinAsync(employee.EmpId);
+        var rolesList = empRoles.Select(er => new RoleDto
+        {
+            RoleId = er.Role.RoleId,
+            RoleCode = er.Role.RoleCode,
+            RoleName = er.Role.RoleName,
+            IsDefaultRole = er.IsDefaultRole == "Y"
+        }).ToList();
+
+        string defaultRoleCode = string.Empty;
+        int defaultRoleId = 0;
+        string defaultRoleName = string.Empty;
+
+        var roleCodeClaim = principal.FindFirst("role_code") ?? principal.FindFirst("role") ?? principal.FindFirst(ClaimTypes.Role);
+        string? hrmsRoleCode = roleCodeClaim?.Value?.Trim();
+
+        if (!string.IsNullOrEmpty(hrmsRoleCode))
+        {
+            var matchedRole = empRoles.FirstOrDefault(er => er.Role.RoleCode.Equals(hrmsRoleCode, StringComparison.OrdinalIgnoreCase));
+            if (matchedRole != null)
+            {
+                defaultRoleCode = matchedRole.Role.RoleCode;
+                defaultRoleId = matchedRole.Role.RoleId;
+                defaultRoleName = matchedRole.Role.RoleName;
+            }
+        }
+
+        if (defaultRoleId == 0)
+        {
+            if (rolesList.Count == 1)
+            {
+                var singleRole = rolesList.First();
+                defaultRoleCode = singleRole.RoleCode;
+                defaultRoleId = singleRole.RoleId;
+                defaultRoleName = singleRole.RoleName;
+            }
+            else if (rolesList.Count > 1)
+            {
+                var empRole = rolesList.FirstOrDefault(r => r.RoleCode == "EMP");
+                if (empRole != null)
+                {
+                    defaultRoleCode = empRole.RoleCode;
+                    defaultRoleId = empRole.RoleId;
+                    defaultRoleName = empRole.RoleName;
+                }
+                else
+                {
+                    var markedDefault = rolesList.FirstOrDefault(r => r.IsDefaultRole) ?? rolesList.First();
+                    defaultRoleCode = markedDefault.RoleCode;
+                    defaultRoleId = markedDefault.RoleId;
+                    defaultRoleName = markedDefault.RoleName;
+                }
+            }
+        }
+
+        string token = _jwtTokenHelper.GenerateJwtToken(employee.EmpId, employee.EmpName, defaultRoleId, defaultRoleCode, defaultRoleName);
+        string refreshToken = Guid.NewGuid().ToString("N");
+
+        await _authRepository.AddUserSessionAsync(new TrnUserSession
+        {
+            EmpId = employee.EmpId,
+            JwtToken = token,
+            RefreshToken = refreshToken,
+            LoginTime = DateTime.UtcNow,
+            ExpiryTime = DateTime.UtcNow.AddDays(7),
+            IsActive = "Y"
+        });
+
+        var response = new LoginResponse
+        {
+            Token = token,
+            RefreshToken = refreshToken,
+            EmployeeId = employee.EmpId,
+            EmployeeName = employee.EmpName,
+            DefaultRole = defaultRoleCode,
+            ShowRoleSwitcher = rolesList.Count > 1,
+            Roles = rolesList,
+            IsFirstLogin = userLogin.IsFirstLogin == "Y"
+        };
+
+        return ApiResponse<LoginResponse>.SuccessResponse(response, "SSO Login Successful");
     }
 
     private async Task LogLoginHistoryAsync(string empId, string status, string? reason)

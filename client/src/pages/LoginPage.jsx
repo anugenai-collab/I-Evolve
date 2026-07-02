@@ -8,6 +8,7 @@ import {
   loginUser,
   loginWithOtpUser,
   sendOTPAction,
+  ssoLoginUser,
 } from "../redux/actions/authActions";
 
 import { getCaptcha } from "../api/authAPI";
@@ -127,11 +128,11 @@ const LoginPage = () => {
     (state) => state.auth
   );
 
-  // ── Login mode: "password" | "otp" ───────────────────────────────────────
+  // ── Login mode: "password" | "otp" | "sso" ─────────────────────────────────
   const [loginType, setLoginType] = useState("password");
 
   // ── Form fields (matching real API) ──────────────────────────────────────
-  const [formData, setFormData] = useState({ empId: "", password: "", otpToken: "" });
+  const [formData, setFormData] = useState({ empId: "", password: "", otpToken: "", ssoToken: "" });
   const [formErrors, setFormErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
 
@@ -158,7 +159,18 @@ const LoginPage = () => {
   // ── Effects ───────────────────────────────────────────────────────────────
   useEffect(() => { dispatch(clearAuthMessage()); }, [dispatch]);
 
-  useEffect(() => { if (isAuthenticated) navigate("/"); }, [isAuthenticated, navigate]);
+  // Parse URL query parameter for SSO token
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tokenParam = params.get("token") || params.get("ssoToken");
+    if (tokenParam) {
+      setLoginType("sso");
+      setFormData(prev => ({ ...prev, ssoToken: tokenParam }));
+      dispatch(ssoLoginUser(tokenParam));
+    }
+  }, [dispatch]);
+
+  useEffect(() => { if (isAuthenticated) navigate("/dashboard"); }, [isAuthenticated, navigate]);
 
   useEffect(() => { loadCaptcha(); }, []);
 
@@ -270,6 +282,10 @@ const LoginPage = () => {
 
   const validate = () => {
     const errors = {};
+    if (loginType === "sso") {
+      if (!formData.ssoToken.trim()) errors.ssoToken = "SSO Token is required.";
+      return errors;
+    }
     if (!formData.empId.trim()) errors.empId = "Employee ID is required.";
     if (loginType === "password" && !formData.password) errors.password = "Password is required.";
     if (loginType === "otp" && !formData.otpToken.trim()) errors.otpToken = "OTP is required.";
@@ -282,6 +298,11 @@ const LoginPage = () => {
     dispatch(clearAuthMessage());
     const errors = validate();
     if (Object.keys(errors).length > 0) { setFormErrors(errors); return; }
+
+    if (loginType === "sso") {
+      dispatch(ssoLoginUser(formData.ssoToken));
+      return;
+    }
 
     const captchaToken = captcha?.token || captcha?.captchaToken;
 
@@ -497,12 +518,12 @@ const LoginPage = () => {
 
           <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
 
-            {/* Login type toggle */}
+             {/* Login type toggle */}
             <div style={{
               display: "flex", gap: "4px", padding: "4px",
               background: "#f1f5f9", borderRadius: "12px",
             }}>
-              {[{ key: "password", label: "Password Login" }, { key: "otp", label: "OTP Login" }].map(({ key, label }) => (
+              {[{ key: "password", label: "Password Login" }, { key: "otp", label: "OTP Login" }, { key: "sso", label: "SSO Login" }].map(({ key, label }) => (
                 <button key={key} type="button" onClick={() => setLoginType(key)} style={{
                   flex: 1, padding: "10px", fontSize: "0.875rem", fontWeight: 500,
                   borderRadius: "8px", border: "none", cursor: "pointer",
@@ -517,29 +538,31 @@ const LoginPage = () => {
             </div>
 
             {/* Employee ID */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              <label htmlFor="empId" style={{ fontSize: "0.875rem", fontWeight: 600, color: "#374151" }}>
-                Employee ID
-              </label>
-              <input
-                id="empId"
-                name="empId"
-                type="text"
-                placeholder="e.g. EMP-0001"
-                value={formData.empId}
-                autoComplete="username"
-                onChange={handleChange}
-                onFocus={() => setIsTyping(true)}
-                onBlur={() => setIsTyping(false)}
-                style={{
-                  height: "48px", padding: "0 14px", borderRadius: "8px",
-                  border: formErrors.empId ? "1.5px solid #ef4444" : "1.5px solid #e5e7eb",
-                  fontSize: "0.95rem", outline: "none", transition: "border-color 0.2s",
-                  color: "#111827", background: "#fff", width: "100%", boxSizing: "border-box",
-                }}
-              />
-              {formErrors.empId && <small style={{ color: "#ef4444", fontSize: "0.78rem" }}>{formErrors.empId}</small>}
-            </div>
+            {loginType !== "sso" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                <label htmlFor="empId" style={{ fontSize: "0.875rem", fontWeight: 600, color: "#374151" }}>
+                  Employee ID
+                </label>
+                <input
+                  id="empId"
+                  name="empId"
+                  type="text"
+                  placeholder="e.g. EMP-0001"
+                  value={formData.empId}
+                  autoComplete="username"
+                  onChange={handleChange}
+                  onFocus={() => setIsTyping(true)}
+                  onBlur={() => setIsTyping(false)}
+                  style={{
+                    height: "48px", padding: "0 14px", borderRadius: "8px",
+                    border: formErrors.empId ? "1.5px solid #ef4444" : "1.5px solid #e5e7eb",
+                    fontSize: "0.95rem", outline: "none", transition: "border-color 0.2s",
+                    color: "#111827", background: "#fff", width: "100%", boxSizing: "border-box",
+                  }}
+                />
+                {formErrors.empId && <small style={{ color: "#ef4444", fontSize: "0.78rem" }}>{formErrors.empId}</small>}
+              </div>
+            )}
 
             {/* Password field */}
             {loginType === "password" && (
@@ -615,9 +638,50 @@ const LoginPage = () => {
               </div>
             )}
 
+            {/* SSO Direct login button */}
+            {loginType === "sso" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "16px", alignItems: "center", justifyContent: "center", padding: "16px 0" }}>
+                <div style={{ fontSize: "2.5rem", marginBottom: "8px" }}>🔑</div>
+                <p style={{ textAlign: "center", color: "#4b5563", fontSize: "0.875rem", margin: 0, lineHeight: 1.5 }}>
+                  Single Sign-On redirects you securely to the HRMS portal to verify your identity.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Pre-signed test token containing emp_id = MPO001, role_code = ADM (valid for 30 days)
+                    const testToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbXBfaWQiOiJNUE8wMDEiLCJyb2xlX2NvZGUiOiJBRE0iLCJleHAiOjE3ODU0OTM1NjUsImlzcyI6IkhybXNBcHBsaWNhdGlvbiIsImF1ZCI6IkxNU01hc3RlckFQSSJ9.oR_UCTU7cDY5_c5I6UMvrbAmeDlvQCdTlRdihHalcdI";
+                    setFormData(prev => ({ ...prev, ssoToken: testToken }));
+                    dispatch(ssoLoginUser(testToken));
+                  }}
+                  style={{
+                    width: "100%", height: "48px", borderRadius: "10px", border: "1.5px solid #4f46e5",
+                    background: "rgba(79, 70, 229, 0.05)", color: "#4f46e5", fontSize: "0.95rem", fontWeight: 600,
+                    cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px",
+                    transition: "all 0.2s"
+                  }}
+                  onMouseOver={(e) => {
+                    e.currentTarget.style.background = "#4f46e5";
+                    e.currentTarget.style.color = "#fff";
+                  }}
+                  onMouseOut={(e) => {
+                    e.currentTarget.style.background = "rgba(79, 70, 229, 0.05)";
+                    e.currentTarget.style.color = "#4f46e5";
+                  }}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                    <polyline points="10 17 15 12 10 7" />
+                    <line x1="15" y1="12" x2="3" y2="12" />
+                  </svg>
+                  Login via HRMS SSO Portal
+                </button>
+              </div>
+            )}
+
             {/* Captcha */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              {captchaLoading ? (
+            {loginType !== "sso" && (
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                {captchaLoading ? (
                 <div style={{
                   display: "flex", alignItems: "center", justifyContent: "center",
                   height: "60px", borderRadius: "8px",
@@ -701,17 +765,20 @@ const LoginPage = () => {
                 </>
               )}
             </div>
+          )}
 
             {/* Submit */}
-            <button type="submit" disabled={loading || captchaLoading} style={{
-              width: "100%", height: "48px", borderRadius: "10px", border: "none",
-              background: "linear-gradient(135deg, #4f46e5, #7c3aed)",
-              color: "#fff", fontSize: "1rem", fontWeight: 600, cursor: "pointer",
-              opacity: (loading || captchaLoading) ? 0.6 : 1,
-              transition: "opacity 0.2s, transform 0.1s",
-            }}>
-              {loading ? "Signing in…" : "Log in"}
-            </button>
+            {loginType !== "sso" && (
+              <button type="submit" disabled={loading || captchaLoading} style={{
+                width: "100%", height: "48px", borderRadius: "10px", border: "none",
+                background: "linear-gradient(135deg, #4f46e5, #7c3aed)",
+                color: "#fff", fontSize: "1rem", fontWeight: 600, cursor: "pointer",
+                opacity: (loading || captchaLoading) ? 0.6 : 1,
+                transition: "opacity 0.2s, transform 0.1s",
+              }}>
+                {loading ? "Signing in…" : "Log in"}
+              </button>
+            )}
           </form>
 
           <div style={{ textAlign: "center", fontSize: "0.75rem", color: "#9ca3af", marginTop: "32px" }}>

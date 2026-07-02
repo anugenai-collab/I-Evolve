@@ -7,7 +7,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import HomePage from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
-import ChangePasswordPage from './pages/ChangePasswordPage';
+import DashboardPage from './pages/DashboardPage';
 
 const App = () => {
   return (
@@ -20,10 +20,10 @@ const App = () => {
 
         {/* Protected Routes */}
         <Route
-          path="/change-password"
+          path="/dashboard"
           element={
             <ProtectedRoute>
-              <ChangePasswordPage />
+              <DashboardPage />
             </ProtectedRoute>
           }
         />
